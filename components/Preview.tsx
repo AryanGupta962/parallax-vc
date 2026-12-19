@@ -120,6 +120,41 @@ export function Samples({ media }: { media: Capture }) {
     </div>
   );
 }
+export function StartCapture({
+  media,
+  test = false,
+}: {
+  media: Capture;
+  test?: boolean;
+}) {
+  const [single, setSingle] = useState(false);
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <label className="flex items-center gap-2 text-sm cursor-pointer">
+        <input
+          type="checkbox"
+          className="size-4 accent-violet-400"
+          checked={single}
+          disabled={media.busy}
+          onChange={(e) => setSingle(e.target.checked)}
+        />
+        Start with one camera
+      </label>
+      <button
+        className="btn"
+        disabled={media.busy}
+        onClick={() => media.start(single)}
+      >
+        <Video />
+        {test
+          ? "Start camera test"
+          : single
+            ? "Enable camera and mic"
+            : "Enable cameras and mic"}
+      </button>
+    </div>
+  );
+}
 export function Inputs({ media }: { media: Capture }) {
   const { mic, front, rear } = media.tracks;
   return (
@@ -132,17 +167,19 @@ export function Inputs({ media }: { media: Capture }) {
         {mic?.enabled ? <Mic /> : <MicOff />}
         {!mic ? "Reconnect mic" : mic.enabled ? "Mute" : "Unmute"}
       </button>
-      {sides.map((s) => (
-        <button
-          key={s}
-          disabled={media.busy}
-          className="btn alt"
-          onClick={() => media.toggle(s)}
-        >
-          {media.tracks[s] ? <Video /> : <VideoOff />}
-          {s === "front" ? "Front" : "Rear"} {media.tracks[s] ? "on" : "off"}
-        </button>
-      ))}
+      {sides
+        .filter((s) => !media.single || !media.tracks[opposite(s)])
+        .map((s) => (
+          <button
+            key={s}
+            disabled={media.busy}
+            className="btn alt"
+            onClick={() => media.toggle(s)}
+          >
+            {media.tracks[s] ? <Video /> : <VideoOff />}
+            {s === "front" ? "Front" : "Rear"} {media.tracks[s] ? "on" : "off"}
+          </button>
+        ))}
       {!!front !== !!rear && media.devices.length > 1 && (
         <button
           className="btn alt"

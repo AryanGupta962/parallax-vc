@@ -1,7 +1,12 @@
 "use client";
 import { Header } from "@/components/Header";
-import { Inputs, Samples, useCapture } from "@/components/Preview";
-import { ScanLine } from "lucide-react";
+import {
+  Inputs,
+  Samples,
+  StartCapture,
+  useCapture,
+} from "@/components/Preview";
+
 export default function Test() {
   const media = useCapture();
   const active = !!(
@@ -36,14 +41,11 @@ export default function Test() {
             Stop test
           </button>
         ) : (
-          <button className="btn" onClick={() => media.start()}>
-            <ScanLine />
-            Start camera test
-          </button>
+          <StartCapture media={media} test />
         )}
         <p className="sub mt-6 text-sm">
-          If a preview freezes or goes muted, turn that camera off to continue
-          with one camera.
+          If a preview freezes, stop the test and select “Start with one
+          camera”. Use Switch to change cameras.
           <br />
           On desktops, front and rear refer to the first and second available
           cameras.

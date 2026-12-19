@@ -4,10 +4,15 @@ import { Exchange } from "./Exchange";
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { Header } from "@/components/Header";
-import { Inputs, Samples, useCapture } from "@/components/Preview";
+import {
+  Inputs,
+  Samples,
+  StartCapture,
+  useCapture,
+} from "@/components/Preview";
 import { Call } from "@/components/Call";
 import { Session, parseInvite } from "@/lib/session";
-import { Video, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { Invite } from "./Invite";
 export default function Room({
@@ -151,14 +156,7 @@ export default function Room({
             {s.phase === "preview" ? (
               <>
                 {!(mic || front || rear) ? (
-                  <button
-                    className="btn"
-                    disabled={media.busy}
-                    onClick={() => media.start()}
-                  >
-                    <Video />
-                    Enable cameras and mic
-                  </button>
+                  <StartCapture media={media} />
                 ) : (
                   <form
                     className="flex flex-wrap gap-3 justify-center mt-7"

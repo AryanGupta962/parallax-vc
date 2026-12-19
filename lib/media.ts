@@ -16,6 +16,31 @@ export class Capture {
   devices: MediaDeviceInfo[] = [];
   ids: Partial<Record<Side, string>> = {};
   busy = false;
+  single = false;
+  private muteTimer?: ReturnType<typeof setTimeout>;
+  private fallback() {
+    this.single = true;
+    this.message =
+      "Single camera mode is active. Use Switch to change views when available.";
+  }
+  private checkCameras() {
+    clearTimeout(this.muteTimer);
+    const { front, rear } = this.tracks;
+    if (!front || !rear || front.muted === rear.muted) return;
+    // Brief mutes are normal while a camera warms up or the tab resumes.
+    this.muteTimer = setTimeout(() => {
+      if (
+        this.tracks.front !== front ||
+        this.tracks.rear !== rear ||
+        front.muted === rear.muted ||
+        document.hidden
+      )
+        return;
+      this.release(front.muted ? "front" : "rear");
+      this.fallback();
+      this.change();
+    }, 3000);
+  }
   message = "";
   quality: Quality = "Auto";
   private generation = 0;
@@ -23,6 +48,10 @@ export class Capture {
   private release(slot: Slot) {
     const track = this.tracks[slot];
     if (track) {
+      if (slot !== "mic") {
+        clearTimeout(this.muteTimer);
+        track.onmute = track.onunmute = null;
+      }
       track.onended = null;
       track.stop();
     }
@@ -31,6 +60,7 @@ export class Capture {
   stop() {
     this.generation++;
     for (const s of [...sides, "mic"] as const) this.release(s);
+    this.single = false;
     this.devices = [];
     this.ids = {};
     this.message = "";
@@ -47,13 +77,21 @@ export class Capture {
   }
   private attach(slot: Slot, track: MediaStreamTrack) {
     this.tracks[slot] = track;
+    if (slot !== "mic") {
+      track.onmute = track.onunmute = () => this.checkCameras();
+      this.checkCameras();
+    }
     track.onended = () => {
       if (this.tracks[slot] !== track) return;
       this.release(slot);
-      this.message =
-        slot === "mic"
-          ? "Microphone disconnected. Reconnect the microphone."
-          : "Camera interrupted. Try another camera or continue with one.";
+      if (slot !== "mic" && this.tracks[opposite(slot)]) {
+        this.fallback();
+        this.message = "Camera interrupted. " + this.message;
+      } else
+        this.message =
+          slot === "mic"
+            ? "Microphone disconnected. Reconnect the microphone."
+            : "Camera interrupted. Try another camera or continue with one.";
       this.change();
     };
     this.change();
@@ -82,9 +120,10 @@ export class Capture {
     }
     this.attach(side, track);
   }
-  async start() {
+  async start(single = false) {
     if (this.busy) return;
     this.stop();
+    this.single = single;
     const g = this.generation;
     this.busy = true;
     this.change();
@@ -129,12 +168,17 @@ export class Capture {
         match?.deviceId ?? (!facingMode ? rest[0]?.deviceId : undefined);
       if (this.devices.length === 1 && !this.ids[side])
         this.ids[side] = this.devices[0].deviceId;
+      if (single) return;
       try {
         await this.camera(other, g);
+        if (g !== this.generation) return;
+        if (first.readyState === "ended") {
+          this.release(side);
+          this.fallback();
+        }
       } catch {
         if (g !== this.generation) return;
-        this.message =
-          "Dual capture unavailable. Single camera mode is active.";
+        this.fallback();
         if (first.readyState === "ended" || first.muted) {
           this.release(side);
           await this.camera(side, g);
@@ -171,14 +215,17 @@ export class Capture {
           );
       } else if (track && !swap) this.release(slot);
       else {
-        if (swap) this.release(opposite(slot));
+        const previous = opposite(slot);
+        const switching = !!this.tracks[previous] && (swap || this.single);
+        if (switching) this.release(previous);
         try {
           await this.camera(slot, g);
         } catch {
           if (g !== this.generation) return;
           this.message =
             "Camera unavailable. This device may only support one camera at a time.";
-          if (swap) await this.camera(opposite(slot), g);
+          if (switching) await this.camera(previous, g);
+          else if (this.tracks[previous]) this.fallback();
         }
       }
     } catch {

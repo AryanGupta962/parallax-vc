@@ -164,7 +164,7 @@ test("single camera switch and simultaneous ICE restarts preserve one audio send
       ),
     ).toBe(1);
   }
-  await guest.getByText("Switch").click();
+  await guest.getByRole("button", { name: "Switch", exact: true }).click();
   await expect(
     page.locator(".tile").filter({ hasText: "Guest · rear" }).locator("video"),
   ).toHaveCount(1);

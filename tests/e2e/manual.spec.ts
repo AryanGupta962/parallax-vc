@@ -134,7 +134,7 @@ test("a guest can switch a single camera after waiting for the host", async ({
   await page.getByText("Review", { exact: true }).click();
   await page.getByText("Accept call").click();
   await expect(guest.getByText("Connected", { exact: true })).toBeVisible();
-  await guest.getByText("Switch").click();
+  await guest.getByRole("button", { name: "Switch", exact: true }).click();
   await expect(
     page.locator(".tile").filter({ hasText: "Guest · rear" }).locator("video"),
   ).toHaveCount(1);
