@@ -14,8 +14,9 @@ async function preview(tab: Page, url: string, name: string, single = false) {
     Object.assign(window, { pcs });
   });
   await tab.goto(url);
-  await tab.getByText("Enable cameras and mic").click();
   await tab.getByPlaceholder("Your display name").fill(name);
+  await tab.getByText("Enable cameras and mic").click();
+  await expect(tab.getByPlaceholder("Your display name")).toHaveValue(name);
   await tab
     .getByText(name === "Host" ? "Create private room" : "Create reply code")
     .click();
@@ -140,5 +141,44 @@ test("a guest can switch a single camera after waiting for the host", async ({
   ).toHaveCount(1);
   await guest.getByText("End call").click();
   await expect(page.getByText("Call ended")).toBeVisible();
+  await guest.close();
+});
+
+test("phone can share a manual invite and join without granting media access", async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", {
+      value: async (data: ShareData) => {
+        const input = document.querySelector<HTMLInputElement>(
+          '[aria-label="Invitation link"]',
+        );
+        document.body.dataset.shared = String(
+          !!data.url && data.url === input?.value,
+        );
+      },
+    });
+  });
+  await preview(page, "/call#create", "Host");
+  await page.getByText("Share invitation").click();
+  await expect(page.locator("body")).toHaveAttribute("data-shared", "true");
+  const guest = await browser.newPage({
+    viewport: { width: 360, height: 640 },
+  });
+  await guest.goto(await page.getByLabel("Invitation link").inputValue());
+  const field = guest.getByPlaceholder("Your display name");
+  await expect(field).toBeInViewport();
+  await field.fill("Guest");
+  await guest.getByText("Create reply code").click();
+  await page
+    .getByLabel("Guest reply code")
+    .fill(await guest.getByLabel("Your reply code").inputValue());
+  await page.getByText("Review", { exact: true }).click();
+  await page.getByText("Accept call").click();
+  await expect(guest.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(guest.locator("video")).toHaveCount(2);
+  await expect(page.locator("audio")).toHaveCount(0);
+  await guest.getByText("End call").click();
   await guest.close();
 });

@@ -1,3 +1,4 @@
+import { signalingOrigin } from "@/lib/signaling-config";
 import {
   Video,
   Link2,
@@ -29,7 +30,7 @@ const features = [
   },
 ];
 export default function Home() {
-  const group = process.env.PARALLAX_WS === "1";
+  const group = !!signalingOrigin();
   return (
     <div className="home">
       <header className="shell flex items-center justify-between py-6 md:py-8">

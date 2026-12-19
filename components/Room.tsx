@@ -16,19 +16,20 @@ import { ArrowRight } from "lucide-react";
 
 import { Invite } from "./Invite";
 export default function Room({
-  manual,
+  signalOrigin,
   stun,
 }: {
-  manual: boolean;
+  signalOrigin: string;
   stun: string;
 }) {
+  const manual = !signalOrigin;
   const media = useCapture();
   const [, update] = useState(0);
   const [s] = useState(() => {
     const change = () => update((n) => n + 1);
     return manual
       ? new ManualSession(media, change, stun)
-      : new Session(media, change);
+      : new Session(media, change, signalOrigin);
   });
   const [mode, setMode] = useState<"create" | "join">();
   const [code, setCode] = useState("");
@@ -59,6 +60,26 @@ export default function Room({
     };
   }, [s, manual]);
   const host = mode === "create";
+  const nameField = (
+    <label className="block mx-auto my-4 max-w-sm text-left font-semibold">
+      Your display name
+      <input
+        form="enter-room"
+        required
+        maxLength={40}
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          setError("");
+        }}
+        autoComplete="off"
+        autoCapitalize="words"
+        enterKeyHint="done"
+        className="field mt-2"
+        placeholder="Your display name"
+      />
+    </label>
+  );
   if (s.phase === "call" && peer)
     return <Call session={s} media={media} peer={peer} />;
   return (
@@ -89,6 +110,7 @@ export default function Room({
             }}
           >
             <h1>Join a room</h1>
+            {nameField}
             <p className="sub my-4">
               {manual
                 ? "Paste the private link from your host."
@@ -132,77 +154,92 @@ export default function Room({
                 host && <Invite session={s} />
               ))}
             {s.phase === "preview" ? (
-              <p className="sub my-4">
-                {!manual && !host && (
-                  <>
-                    Room <strong>{code}</strong> ·{" "}
-                  </>
-                )}
-                Preview your cameras and microphone. Only you can see this
-                preview.{" "}
-                {manual &&
-                  (host
-                    ? "Create a link, then paste your guest’s reply code."
-                    : "You’ll send a reply code to your host.")}
-              </p>
-            ) : (
-              <p className="sub my-4">Your preview is still private.</p>
-            )}
-            <Samples media={media} />
-            <p className="sub my-4" role="status">
-              {media.message}
-            </p>
-            {mic || front || rear ? <Inputs media={media} /> : null}
-            {s.phase === "preview" ? (
               <>
-                {!(mic || front || rear) ? (
-                  <StartCapture media={media} />
-                ) : (
-                  <form
-                    className="flex flex-wrap gap-3 justify-center mt-7"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!/^[\p{L}\p{M}\p{N} ._'-]{1,40}$/u.test(name.trim()))
-                        return setError(
-                          "Enter your name using letters, numbers, spaces or simple punctuation.",
-                        );
-                      void s.enter(name.trim(), code);
-                    }}
-                  >
-                    <input
-                      required
-                      maxLength={40}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      autoComplete="off"
-                      className="field max-w-xs"
-                      placeholder="Your display name"
-                      aria-label="Your display name"
-                    />
-                    <button
-                      className="btn"
-                      disabled={media.busy || !mic || (!front && !rear)}
-                    >
-                      {host
-                        ? "Create private room"
-                        : manual
-                          ? "Create reply code"
-                          : "Request to join"}
-                      <ArrowRight size={19} />
-                    </button>
-                  </form>
+                {nameField}
+                {!manual && !host && (
+                  <p className="sub">
+                    Room <strong>{code}</strong>
+                  </p>
                 )}
-                <p role="alert" className="text-red-700 my-4">
-                  {error}
+                <p className="sub my-3">
+                  Only you can see your preview.{" "}
+                  {manual &&
+                    (host
+                      ? "Create a link, then paste your guest’s reply code."
+                      : "You’ll send a reply code to your host.")}
                 </p>
+                {!(mic || front || rear) && <StartCapture media={media} />}
+                <p role="status" className="sub my-3">
+                  {media.message}
+                </p>
+                {(mic || front || rear) && <Inputs media={media} />}
+                {media.busy && (
+                  <button
+                    className="btn alt"
+                    type="button"
+                    onClick={() => media.stop()}
+                  >
+                    Cancel device setup
+                  </button>
+                )}
+                <form
+                  id="enter-room"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const display = name.trim();
+                    if (!/^[\p{L}\p{M}\p{N} ._'-]{1,40}$/u.test(display))
+                      return setError(
+                        "Enter your name using letters, numbers, spaces or simple punctuation.",
+                      );
+                    if (media.busy) return;
+                    void s.enter(display, code);
+                  }}
+                >
+                  <p role="alert" className="text-red-700 my-3">
+                    {error}
+                  </p>
+                  {!(mic || front || rear) && (
+                    <p className="sub text-sm mb-2">
+                      Or continue with your camera and microphone off.
+                    </p>
+                  )}
+                  <button
+                    className={mic || front || rear ? "btn" : "btn alt"}
+                    disabled={media.busy}
+                  >
+                    {host
+                      ? "Create private room"
+                      : manual
+                        ? "Create reply code"
+                        : "Request to join"}{" "}
+                    <ArrowRight size={19} />
+                  </button>
+                </form>
+                {(front || rear) && (
+                  <div className="mt-6">
+                    <Samples media={media} />
+                  </div>
+                )}
               </>
             ) : (
-              <button
-                className="font-bold text-red-700 mt-4"
-                onClick={() => s.end()}
-              >
-                {host ? "Close room" : "Cancel request"}
-              </button>
+              <>
+                {(mic || front || rear) && (
+                  <>
+                    <p className="sub my-4">Your preview is still private.</p>
+                    <Samples media={media} />
+                    <p role="status" className="sub my-3">
+                      {media.message}
+                    </p>
+                    <Inputs media={media} />
+                  </>
+                )}
+                <button
+                  className="font-bold text-red-700 mt-4"
+                  onClick={() => s.end()}
+                >
+                  {host ? "Close room" : "Cancel request"}
+                </button>
+              </>
             )}
           </>
         )}

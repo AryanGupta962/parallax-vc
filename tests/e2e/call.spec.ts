@@ -216,10 +216,13 @@ test("four callers join by code and link, mute, hide self and leave independentl
   });
   await simulate(first);
   await first.goto("/call#join");
+  await first.getByPlaceholder("Your display name").fill("First");
   await first.getByLabel("Invitation link").fill(code.toLowerCase());
   await first.getByText("Continue").click();
+  await expect(first.getByPlaceholder("Your display name")).toHaveValue(
+    "First",
+  );
   await first.getByText("Enable cameras and mic").click();
-  await first.getByPlaceholder("Your display name").fill("First");
   await first.getByText("Request to join").click();
   await page.getByText("Accept call").click();
   const second = await browser.newPage(),
@@ -256,4 +259,36 @@ test("four callers join by code and link, mute, hide self and leave independentl
     await expect(tab.getByText("Call ended")).toBeVisible();
     await tab.close();
   }
+});
+
+test("a mobile guest can enter a name before permissions and join after denial", async ({
+  page,
+  browser,
+}) => {
+  await prepare(page, "Host", "/call#create");
+  const link = await page.getByLabel("Invitation link").inputValue();
+  expect(new URL(link).origin === new URL(page.url()).origin).toBe(true);
+  expect(new URL(link).hash.length).toBe(7);
+  const guest = await browser.newPage({
+    viewport: { width: 360, height: 640 },
+  });
+  await guest.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException("Denied", "NotAllowedError");
+    };
+  });
+  await guest.goto(link);
+  const field = guest.getByPlaceholder("Your display name");
+  await expect(field).toBeInViewport();
+  await field.fill("Guest");
+  await guest.getByText("Enable cameras and mic").click();
+  await expect(guest.getByText(/Could not start capture/)).toBeVisible();
+  await expect(field).toHaveValue("Guest");
+  await guest.getByText("Request to join").click();
+  await page.getByText("Accept call").click();
+  await expect(guest.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(guest.locator("video")).toHaveCount(2);
+  await expect(page.locator("audio")).toHaveCount(0);
+  await guest.getByText("End call").click();
+  await guest.close();
 });

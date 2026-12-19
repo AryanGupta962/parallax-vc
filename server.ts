@@ -1,3 +1,4 @@
+import { publicOrigin, signalingOrigin } from "./lib/signaling-config";
 import next from "next";
 import { createServer, IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
@@ -13,18 +14,16 @@ await app.prepare();
 const handle = app.getRequestHandler();
 const upgrade = app.getUpgradeHandler();
 const origin = (process.env.APP_ORIGIN ??= "http://localhost:" + port);
-const url = new URL(origin);
+publicOrigin(origin);
+const url = new URL(signalingOrigin());
 const tls = url.protocol === "https:";
 if (
-  url.origin !== origin ||
-  (!tls &&
-    !(
-      url.protocol === "http:" &&
-      ["localhost", "127.0.0.1"].includes(url.hostname) &&
-      hostname === "127.0.0.1"
-    ))
+  (!tls && hostname !== "127.0.0.1") ||
+  url.protocol !== new URL(origin).protocol
 )
-  throw Error("Configure HTTPS APP_ORIGIN behind a private reverse proxy");
+  throw Error(
+    "Configure matching HTTPS origins behind a private reverse proxy",
+  );
 const minutes = Number(process.env.ROOM_MINUTES || 60);
 if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
   throw Error("Invalid ROOM_MINUTES");
@@ -54,6 +53,27 @@ const server = createServer((req, res) => {
   if (!secure(req)) {
     res.writeHead(403).end();
     return;
+  }
+  if (
+    url.origin !== origin &&
+    (req.url === "/api/rooms" || req.url === "/api/leave")
+  ) {
+    if (req.headers.origin !== origin) {
+      res.writeHead(403).end();
+      return;
+    }
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    if (req.method === "OPTIONS") {
+      res
+        .writeHead(204, {
+          "Access-Control-Allow-Methods": "POST",
+          "Access-Control-Allow-Headers": "Authorization",
+          "Cache-Control": "no-store",
+        })
+        .end();
+      return;
+    }
   }
   if (
     req.method === "POST" &&
@@ -132,4 +152,6 @@ setInterval(() => {
     }
   }
 }, 10000).unref();
-server.listen(port, hostname, () => console.log("Veylo ready at " + origin));
+server.listen(port, hostname, () =>
+  console.log("Veylo ready at " + url.origin),
+);

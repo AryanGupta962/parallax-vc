@@ -10,6 +10,8 @@ The two browsers attach local tracks only after the data channel opens. The chan
 
 For automatic invitations on a persistent Node host, [the Next.js custom server](https://nextjs.org/docs/app/guides/custom-server) owns the HTTP listener and upgrades /signal for calls. See [deployment](DEPLOYMENT.md) for the production options.
 
+A standalone Next.js frontend can also set SIGNAL_ORIGIN to use this same registry remotely. APP_ORIGIN identifies the allowed browser origin on the Node server. Only room creation and leave endpoints allow cross-origin requests from that exact frontend. The browser connects directly to the signaling service over WSS.
+
 Next renders the home page on the server. Interactive pages own media and call state in stable controller objects. Only the video elements and the statistics panel update at sample frequency. Each response receives a fresh script nonce, so the root layout uses dynamic rendering.
 
 ### WebSocket lifecycle

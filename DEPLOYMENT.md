@@ -1,12 +1,21 @@
 # Deployment
 
-## Direct deployment to Vercel
+## Six-character codes on a Vercel frontend
+
+The browser sends room requests and WebSocket messages directly to one persistent Node service. Invitations stay on the frontend domain. Guests enter the six-character code or open the link, then request approval. No reply code is needed.
+
+1. Deploy this repository to one persistent Node service with HTTPS and WebSocket support. Build with `npm ci && npm run build` and run `npm run start:ws`. Use a private listener behind a trusted proxy as described below. Set `BIND_HOST=0.0.0.0` only if the platform isolates the listener behind that proxy.
+2. On the Node service set `APP_ORIGIN=https://parallax-vc.vercel.app` and `SIGNAL_ORIGIN=https://signal.example.com`. Replace the latter with the service's actual public HTTPS origin. Use exact origins without paths or trailing slashes. The service accepts the frontend origin only.
+3. In the Vercel project's production environment set the same `SIGNAL_ORIGIN` and redeploy the frontend. Leave `PARALLAX_WS` unset there. The page uses that origin for room creation, leave and signaling. Without it, standard Next.js uses the manual exchange below.
+4. Open the production site on both phones. Create a fresh room and verify **Copy code** shows six characters. Old manual links require manual mode. Use **Join room**, type the code and your name, then select **Request to join**. If permissions are blocked, you can still join with devices off.
+
+## Direct deployment to Vercel with manual exchange
 
 1. Push the project including package-lock.json to your own Git repository. Keep .env files private.
 2. In Vercel select **Add New → Project** and import the repository. For eligible personal use select [Hobby](https://vercel.com/docs/plans/hobby).
 3. Select **Next.js**, the project root and Node.js 24.x. Use `npm ci` for installation and `npm run build` for the build. Keep the framework output directory default. No environment variables or other accounts are required for calling.
 4. Deploy. Open the public production HTTPS URL and test /test. Share production links with your guest. Access protection on preview deployments can block guests.
-5. Use the [link and reply steps](README.md#make-a-call). Confirm that each browser receives live media, that mute works and that both sides release devices on hangup.
+5. Use the [link and reply steps](README.md#make-a-one-to-one-call). Confirm that each browser receives live media, that mute works and that both sides release devices on hangup.
 
 The default app uses the standard Next.js runtime. The offer travels in the URL fragment and the answer travels in the reply code. Guests can paste the complete URL in **Join room** if a messaging app truncates the clickable link. Use a private channel that preserves long text. No request must stay open during the call. Direct WebRTC uses a public STUN service by default. This mode has no TURN relay, so some network combinations will fail. A failed connection needs a fresh exchange.
 

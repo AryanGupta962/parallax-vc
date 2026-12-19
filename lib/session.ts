@@ -63,6 +63,7 @@ export class Session {
   constructor(
     protected media: Capture,
     protected change: () => void,
+    private signalOrigin = "",
   ) {}
   async enter(name: string, code?: string) {
     if (this.phase !== "preview") return;
@@ -76,8 +77,10 @@ export class Session {
         token = "guest";
       } else {
         this.controller = new AbortController();
-        const res = await fetch("/api/rooms", {
+        const res = await fetch(this.signalOrigin + "/api/rooms", {
           method: "POST",
+          redirect: "error",
+          credentials: "omit",
           signal: this.controller.signal,
         });
         if (!res.ok) throw Error();
@@ -105,7 +108,7 @@ export class Session {
   private connect() {
     if (!this.auth || this.disposed) return;
     const ws = (this.socket = new WebSocket(
-      location.origin.replace(/^http/, "ws") + "/signal",
+      this.signalOrigin.replace(/^http/, "ws") + "/signal",
     ));
     const timeout = setTimeout(() => ws.close(), 9000);
     ws.onopen = () => {
@@ -234,9 +237,11 @@ export class Session {
     clearTimeout(this.retry);
     if (this.auth && this.socket?.readyState !== WebSocket.OPEN) {
       const { room, token, session } = this.auth;
-      void fetch("/api/leave", {
+      void fetch(this.signalOrigin + "/api/leave", {
         method: "POST",
         keepalive: true,
+        redirect: "error",
+        credentials: "omit",
         headers: {
           Authorization: "Bearer " + [room, token, session].join("."),
         },

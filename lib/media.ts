@@ -5,10 +5,22 @@ export type Tracks = Partial<Record<Slot, MediaStreamTrack>>;
 export const modes = ["Auto", "360", "480", "720", "1080"] as const;
 export type Quality = (typeof modes)[number];
 const facing = { front: "user", rear: "environment" };
+const heights = [720, 480, 360];
+const fps = (height: number) => (height <= 360 ? 15 : height <= 480 ? 24 : 30);
+const retryable = (error: unknown) =>
+  !(
+    error instanceof Error &&
+    [
+      "NotAllowedError",
+      "SecurityError",
+      "NotFoundError",
+      "DuplicateCamera",
+    ].includes(error.name)
+  );
 const constraints = (height: number) => ({
   height: { ideal: height },
   width: { ideal: Math.round((height * 16) / 9) },
-  frameRate: { ideal: 30, max: 30 },
+  frameRate: { ideal: fps(height), max: fps(height) },
 });
 export const opposite = (s: Side) => (s === "front" ? "rear" : "front");
 export class Capture {
@@ -17,6 +29,15 @@ export class Capture {
   ids: Partial<Record<Side, string>> = {};
   busy = false;
   single = false;
+  private autoHeight = 720;
+  private get height() {
+    return Number(this.quality) || this.autoHeight;
+  }
+  private trying(height: number) {
+    this.message =
+      "Trying both cameras at " + height + "p · " + fps(height) + " fps…";
+    this.change();
+  }
   private muteTimer?: ReturnType<typeof setTimeout>;
   private fallback() {
     this.single = true;
@@ -36,6 +57,26 @@ export class Capture {
         document.hidden
       )
         return;
+      const next = heights.find((h) => h < this.height);
+      if (next && this.quality === "Auto") {
+        // Keep both live tracks attached. A mute may clear at a lower load.
+        this.autoHeight = next;
+        this.trying(next);
+        void Promise.allSettled(
+          [front, rear].map((t) => t.applyConstraints(constraints(next))),
+        ).then(() => {
+          if (
+            this.tracks.front !== front ||
+            this.tracks.rear !== rear ||
+            this.quality !== "Auto"
+          )
+            return;
+          this.message = "";
+          this.checkCameras();
+          this.change();
+        });
+        return;
+      }
       this.release(front.muted ? "front" : "rear");
       this.fallback();
       this.change();
@@ -61,6 +102,7 @@ export class Capture {
     this.generation++;
     for (const s of [...sides, "mic"] as const) this.release(s);
     this.single = false;
+    this.autoHeight = 720;
     this.devices = [];
     this.ids = {};
     this.message = "";
@@ -101,7 +143,7 @@ export class Capture {
     const stream = await this.get(
       {
         video: {
-          ...constraints(Number(this.quality) || 720),
+          ...constraints(this.height),
           ...(id
             ? { deviceId: { exact: id } }
             : { facingMode: { exact: facing[side] } }),
@@ -110,15 +152,109 @@ export class Capture {
       g,
     );
     const track = stream.getVideoTracks()[0];
+    if (g !== this.generation) {
+      track.stop();
+      throw Error("Cancelled");
+    }
     const actual = track.getSettings().deviceId;
     if (
       actual &&
       actual === this.tracks[opposite(side)]?.getSettings().deviceId
     ) {
       track.stop();
-      throw Error("Duplicate camera");
+      throw new DOMException("Duplicate camera", "DuplicateCamera");
     }
     this.attach(side, track);
+  }
+  private async initialStream(g: number): Promise<MediaStream> {
+    try {
+      return await this.get(
+        {
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: {
+            ...constraints(this.height),
+            facingMode: { ideal: "user" },
+          },
+        },
+        g,
+      );
+    } catch (error) {
+      const next = heights.find((h) => h < this.height);
+      if (
+        g !== this.generation ||
+        !next ||
+        this.quality !== "Auto" ||
+        !retryable(error)
+      )
+        throw error;
+      this.autoHeight = next;
+      return this.initialStream(g);
+    }
+  }
+  private async dual(primary: Side, g: number) {
+    // Lower the active camera before requesting the second camera again.
+    const attempts =
+      this.quality === "Auto"
+        ? heights.filter((h) => h <= this.height)
+        : [this.height];
+    for (const height of attempts) {
+      if (g !== this.generation) return;
+      const active = this.tracks[primary];
+      try {
+        if (height !== this.height) {
+          this.trying(height);
+          this.autoHeight = height;
+          if (active && active.readyState !== "ended" && !active.muted)
+            await active.applyConstraints(constraints(height)).catch(() => {
+              // Some drivers reject a live resize. Still try a lighter second stream.
+            });
+          if (g !== this.generation) return;
+        }
+        if (
+          !active ||
+          active.readyState === "ended" ||
+          (active.muted && height !== attempts[0])
+        ) {
+          this.release(primary);
+          await this.camera(primary, g);
+          if (g !== this.generation) return;
+        }
+        const other = opposite(primary);
+        await this.camera(other, g);
+        if (g !== this.generation) return;
+        if (
+          !this.tracks[primary] ||
+          this.tracks[primary]?.readyState === "ended"
+        ) {
+          this.release(primary);
+          primary = other;
+          continue;
+        }
+        this.single = false;
+        this.message =
+          height < 720
+            ? "Targeting " +
+              height +
+              "p · " +
+              fps(height) +
+              " fps for both cameras."
+            : "";
+        return;
+      } catch (error) {
+        if (g !== this.generation) return;
+        if (!retryable(error)) break;
+      }
+    }
+    this.fallback();
+    const remaining = this.tracks[primary];
+    if (!remaining || remaining.readyState === "ended" || remaining.muted) {
+      this.release(primary);
+      await this.camera(primary, g);
+    }
   }
   async start(single = false) {
     if (this.busy) return;
@@ -128,20 +264,11 @@ export class Capture {
     this.busy = true;
     this.change();
     try {
-      const stream = await this.get(
-        {
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-          video: {
-            ...constraints(Number(this.quality) || 720),
-            facingMode: { ideal: "user" },
-          },
-        },
-        g,
-      );
+      const stream = await this.initialStream(g);
+      if (g !== this.generation) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       this.attach("mic", stream.getAudioTracks()[0]);
       const first = stream.getVideoTracks()[0];
       const { deviceId, facingMode } = first.getSettings();
@@ -168,22 +295,7 @@ export class Capture {
         match?.deviceId ?? (!facingMode ? rest[0]?.deviceId : undefined);
       if (this.devices.length === 1 && !this.ids[side])
         this.ids[side] = this.devices[0].deviceId;
-      if (single) return;
-      try {
-        await this.camera(other, g);
-        if (g !== this.generation) return;
-        if (first.readyState === "ended") {
-          this.release(side);
-          this.fallback();
-        }
-      } catch {
-        if (g !== this.generation) return;
-        this.fallback();
-        if (first.readyState === "ended" || first.muted) {
-          this.release(side);
-          await this.camera(side, g);
-        }
-      }
+      if (!single) await this.dual(side, g);
     } catch {
       if (g !== this.generation) return;
       this.stop();
@@ -217,6 +329,8 @@ export class Capture {
       else {
         const previous = opposite(slot);
         const switching = !!this.tracks[previous] && (swap || this.single);
+        if (!switching && this.tracks[previous])
+          return await this.dual(previous, g);
         if (switching) this.release(previous);
         try {
           await this.camera(slot, g);
@@ -225,7 +339,6 @@ export class Capture {
           this.message =
             "Camera unavailable. This device may only support one camera at a time.";
           if (switching) await this.camera(previous, g);
-          else if (this.tracks[previous]) this.fallback();
         }
       }
     } catch {
@@ -240,14 +353,13 @@ export class Capture {
   }
   async setQuality(value: Quality) {
     this.quality = value;
+    this.message = "";
     this.change();
     const g = this.generation;
     for (const s of sides) {
       if (g !== this.generation || value !== this.quality) return;
       try {
-        await this.tracks[s]?.applyConstraints(
-          constraints(Number(value) || 720),
-        );
+        await this.tracks[s]?.applyConstraints(constraints(this.height));
       } catch {
         if (g === this.generation) {
           this.message = "Camera kept its current resolution.";

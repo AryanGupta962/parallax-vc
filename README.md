@@ -4,6 +4,8 @@ Private dual-camera calls for up to four people on a single Node server. The def
 
 ## Group calls and short codes
 
+For a Vercel frontend, [connect the signaling service](DEPLOYMENT.md#six-character-codes-on-a-vercel-frontend). Enter a display name before enabling devices. You can join with both camera and microphone off.
+
 Run `npm run dev:ws` locally or `npm run build` followed by `npm run start:ws` on a persistent server. Open http://localhost:3000 locally. Choose **Create room**, enable devices, enter your name and create the room. Share the six-character code or link privately. Guests can use **Join room** and type the code or open the link directly. Each guest previews their devices and requests access. Verify each name before accepting. All approved participants share media with each other.
 
 Use **Invite** to share again, **Sound off** to mute playback and **Hide me** to hide your local preview while still sending video. The host ending the call closes it for everyone.

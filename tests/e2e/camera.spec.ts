@@ -102,3 +102,29 @@ test("a persistent camera mute keeps the working lens and releases the muted one
   await page.getByText("Stop test").click();
   expect(await stopped(page)).toBe(true);
 });
+test("dual capture recovers at 360p after two resource failures", async ({
+  page,
+}) => {
+  await simulate(page);
+  await page.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    const capture = devices.getUserMedia.bind(devices);
+    devices.getUserMedia = async (options) => {
+      if (!options?.audio && options?.video) {
+        const inputs = options.video as MediaTrackConstraints;
+        const height = (inputs.height as ConstrainULongRange).ideal;
+        const rate = (inputs.frameRate as ConstrainDoubleRange).max;
+        if (height !== 360 || rate !== 15)
+          throw new DOMException("Busy", "NotReadableError");
+      }
+      return capture(options);
+    };
+  });
+  await page.goto("/test");
+  await page.getByText("Start camera test").click();
+  await expect(page.getByText(/Targeting 360p · 15 fps/)).toBeVisible();
+  for (const lens of ["front", "rear"])
+    await expect(page.getByText(lens + " · Live")).toBeVisible();
+  await page.getByText("Stop test").click();
+  expect(await stopped(page)).toBe(true);
+});

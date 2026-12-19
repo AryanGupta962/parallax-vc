@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Share2 } from "lucide-react";
 import type { ManualSession } from "@/lib/manual";
 
 export function Exchange({ session: s }: { session: ManualSession }) {
@@ -20,6 +20,23 @@ export function Exchange({ session: s }: { session: ManualSession }) {
           </>
         )}
       </p>
+      {typeof navigator.share === "function" && (
+        <button
+          className="btn w-full mb-3"
+          onClick={async () => {
+            try {
+              await navigator.share(host ? { url: value } : { text: value });
+              set("");
+            } catch (e) {
+              if (!(e instanceof DOMException && e.name === "AbortError"))
+                set("Sharing unavailable. Use Copy instead.");
+            }
+          }}
+        >
+          <Share2 size={18} />
+          {host ? "Share invitation" : "Share reply"}
+        </button>
+      )}
       <div className="flex gap-2">
         <input
           className="field min-w-0"
@@ -57,7 +74,7 @@ export function Exchange({ session: s }: { session: ManualSession }) {
       </p>
       {host &&
         (s.other ? (
-          <section className="rounded-xl bg-teal-50 p-5">
+          <section className="rounded-xl bg-violet-400/10 p-5">
             <h2 className="text-lg break-words font-bold">
               Connect with {s.other}?
             </h2>

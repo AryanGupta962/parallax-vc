@@ -46,3 +46,15 @@ These tests cover origin checks, oversized or malformed frames, approval, denial
 ## Remaining release checks
 
 Verify the public HTTPS domain on Vercel, including copying a full invitation and reply through your intended private messaging app. Test on separate networks with real phones, physical cameras and microphones. Follow COMPATIBILITY.md. Check backgrounding, heat, PiP, fullscreen, audio continuity and permission revocation. The default mode has no TURN relay. Test any optional relay separately with a deployment of the persistent server.
+
+## Separate short-code frontend
+
+After the production build, start these in separate terminals. This exercises a standard Next.js frontend with an independent room registry, including cross-origin leave and reconnect.
+
+```sh
+PORT=3102 SIGNAL_ORIGIN=http://127.0.0.1:3103 STUN_URLS='' npm start -- --hostname 127.0.0.1
+PORT=3103 APP_ORIGIN=http://127.0.0.1:3102 SIGNAL_ORIGIN=http://127.0.0.1:3103 STUN_URLS='' npm run start:ws
+TEST_ORIGIN=http://127.0.0.1:3102 npm run e2e:ws -- call.spec.ts
+```
+
+On physical phones check the name field before granting media, after denial and after opening the keyboard. Confirm that Share invitation and Share reply preserve the full manual exchange in the chosen messaging app. The browser test uses a simulated share target.
