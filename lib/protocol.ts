@@ -24,8 +24,8 @@ const signals = [
 export const message = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("auth"),
-    room: key,
-    token: key,
+    room: z.string().regex(/^[A-HJ-NP-Z2-9]{6}$/),
+    token: z.union([key, z.literal("guest")]),
     session: key,
     name: z
       .string()
@@ -59,12 +59,14 @@ export const serverMessage = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("start"),
     ...base,
+    polite: z.boolean(),
     name: z.string().max(40),
     iceServers: z.array(ice).max(2),
   }),
+  z.strictObject({ type: z.literal("departed"), ...base }),
   z.strictObject({
     type: z.enum(["unavailable", "ended", "declined", "offline"]),
   }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessage>;
-export type Credentials = { room: string; host: string; invite: string };
+export type Credentials = { room: string; host: string };

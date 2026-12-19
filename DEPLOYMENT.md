@@ -12,7 +12,7 @@ The default app uses the standard Next.js runtime. The offer travels in the URL 
 
 Vercel runs route handlers independently of the local custom server. A [Vercel WebSocket](https://vercel.com/docs/functions/websockets) stays on one instance, but a second caller or reconnect can reach another instance. [Hobby functions have a five-minute maximum](https://vercel.com/docs/functions/limitations#max-duration). A process-local Map cannot coordinate Vercel callers.
 
-## Running the original in-memory server locally
+## Running group calls with short codes locally
 
 ```sh
 npm ci

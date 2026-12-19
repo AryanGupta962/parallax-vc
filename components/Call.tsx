@@ -1,5 +1,11 @@
 import { useState, useEffect, useRef } from "react";
 import {
+  Volume2,
+  VolumeX,
+  Eye,
+  EyeOff,
+  UserPlus,
+  X,
   Maximize,
   PictureInPicture2,
   VideoOff,
@@ -14,7 +20,8 @@ import { Session } from "@/lib/session";
 import { Metrics } from "@/lib/quality";
 import { Feed, Inputs } from "./Preview";
 
-function Sound({ track }: { track: MediaStreamTrack }) {
+import { Invite } from "./Invite";
+function Sound({ track, muted }: { track: MediaStreamTrack; muted: boolean }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [blocked, set] = useState(false);
   useEffect(() => {
@@ -27,7 +34,7 @@ function Sound({ track }: { track: MediaStreamTrack }) {
   }, [track]);
   return (
     <>
-      <audio ref={audio} autoPlay />
+      <audio muted={muted} ref={audio} autoPlay />
       {blocked && (
         <button
           className="btn"
@@ -96,7 +103,7 @@ function Info({
         {String(time % 60).padStart(2, "0")}
       </button>
       {open && (
-        <div className="absolute z-20 right-0 mt-2 text-sm bg-[#193c39] rounded-xl p-4 w-60 shadow-xl">
+        <div className="absolute z-20 right-0 mt-2 text-sm bg-[#29263b] rounded-xl p-4 w-60 shadow-xl">
           {stats ? (
             <>
               <p>
@@ -201,6 +208,16 @@ function Tile({
     </div>
   );
 }
+function Adapt({ peer, media }: { peer: Peer; media: Capture }) {
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (peer.pc.connectionState === "connected")
+        void peer.monitor.sample(peer.pc, media.quality).catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [peer, media]);
+  return null;
+}
 export function Call({
   session: s,
   media,
@@ -210,15 +227,43 @@ export function Call({
   media: Capture;
   peer: Peer;
 }) {
-  const [focus, set] = useState<number>();
+  const [selected, set] = useState<string>();
+  const [hidden, hide] = useState(false);
+  const [muted, mute] = useState(false);
+  const [invite, show] = useState(false);
+  const callers = s.callers;
+  const people = callers.map(([id, p]) => ({
+    id,
+    name: p.name,
+    tracks: p.remote,
+  }));
+  if (!hidden) people.push({ id: -1, name: "You", tracks: media.tracks });
+  const tiles = people.flatMap(({ id, name, tracks }) =>
+    sides.map((side) => ({
+      key: id + side,
+      title: name + " · " + side,
+      track: tracks[side],
+      mirror: id === -1 && side === "front",
+    })),
+  );
+  const focus = tiles.some((t) => t.key === selected) ? selected : undefined;
+  const ordered = tiles.sort(
+    (a, b) => Number(b.key === focus) - Number(a.key === focus),
+  );
   return (
     <main className="call">
+      {callers.slice(1).map(([id, p]) => (
+        <Adapt key={id} peer={p.peer} media={media} />
+      ))}
       <div className="toolbar">
         <span className="inline-flex items-center gap-2 font-semibold text-sm">
           {s.status === "Connected" && <i className="dot" />}
           {s.status}
         </span>
         <div className="flex gap-2 items-center">
+          {callers.length > 1 && (
+            <span className="chip">{callers.length + 1} people</span>
+          )}
           <select
             aria-label="Video quality"
             className="chip"
@@ -234,7 +279,7 @@ export function Call({
           <button
             className="round"
             aria-label={focus === undefined ? "Focus layout" : "Grid layout"}
-            onClick={() => set(focus === undefined ? 0 : undefined)}
+            onClick={() => set(focus === undefined ? tiles[0].key : undefined)}
           >
             {focus === undefined ? (
               <Focus size={20} />
@@ -245,29 +290,67 @@ export function Call({
           <Info peer={peer} media={media} start={s.started} />
         </div>
       </div>
-      <div className={"feeds " + (focus !== undefined ? "focused" : "")}>
-        {[0, 1, 2, 3]
-          .sort((a, b) => Number(b === focus) - Number(a === focus))
-          .map((i) => {
-            const side = sides[i % 2],
-              local = i >= 2;
-            return (
-              <Tile
-                key={i}
-                title={(local ? "You" : s.other) + " · " + side}
-                track={(local ? media.tracks : s.remote)[side]}
-                mirror={local && side === "front"}
-                focus={() => set(focus === i ? undefined : i)}
-              />
-            );
-          })}
+
+      <div
+        className={"feeds tiles-" + tiles.length + (focus ? " focused" : "")}
+      >
+        {ordered.map(({ key, ...tile }) => (
+          <Tile
+            key={key}
+            {...tile}
+            focus={() => set(focus === key ? undefined : key)}
+          />
+        ))}
       </div>
+      {s.invite && (invite || s.request) && (
+        <aside className="invitation panel">
+          {!s.request && (
+            <button
+              className="round ml-auto"
+              aria-label="Close invitation"
+              onClick={() => show(false)}
+            >
+              <X size={18} />
+            </button>
+          )}
+          <Invite session={s} />
+        </aside>
+      )}
+      {callers.map(
+        ([id, p]) =>
+          p.remote.mic && <Sound key={id} track={p.remote.mic} muted={muted} />,
+      )}
       {media.message && (
         <p className="text-center text-sm mt-1">{media.message}</p>
       )}
       <div className="controls">
-        {s.remote.mic && <Sound track={s.remote.mic} />}
         <Inputs media={media} />
+        <button
+          className="btn"
+          aria-pressed={muted}
+          onClick={() => mute(!muted)}
+        >
+          {muted ? <VolumeX /> : <Volume2 />}
+          {muted ? "Sound off" : "Sound on"}
+        </button>
+        <button
+          className="btn"
+          aria-pressed={hidden}
+          onClick={() => hide(!hidden)}
+        >
+          {hidden ? <Eye /> : <EyeOff />}
+          {hidden ? "Show me" : "Hide me"}
+        </button>
+        {s.invite && (
+          <button
+            className="btn"
+            aria-expanded={invite || !!s.request}
+            onClick={() => show(!invite)}
+          >
+            <UserPlus />
+            Invite
+          </button>
+        )}
         <button className="btn hang" onClick={() => s.end()}>
           <PhoneOff /> End call
         </button>

@@ -4,7 +4,7 @@ import { z } from "zod";
 export const runtime = "nodejs";
 const proof = z
   .string()
-  .regex(/^Bearer [0-9a-f]{48}\.[0-9a-f]{48}\.[0-9a-f]{48}$/);
+  .regex(/^Bearer [A-HJ-NP-Z2-9]{6}\.(?:guest|[0-9a-f]{48})\.[0-9a-f]{48}$/);
 export function POST(req: Request) {
   if (req.headers.get("origin") !== process.env.APP_ORIGIN)
     return new Response(null, { status: 403 });

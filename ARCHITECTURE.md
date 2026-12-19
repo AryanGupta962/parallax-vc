@@ -15,16 +15,16 @@ Next renders the home page on the server. Interactive pages own media and call s
 ### WebSocket lifecycle
 
 1. A user gesture requests local media. The camera test and pre-call preview share the same capture class. A generation counter invalidates pending permission results on teardown.
-2. POST /api/rooms has an empty body. The Node Route Handler calls the process registry initialized in server.ts. The response contains independent random room, host and invitation values. Only the room ID and invitation token appear in the private link fragment.
-3. The first WSS message authenticates the role and binds a random client session to its socket. A guest fills one pending slot. Only the host can approve the current request ID. Declining frees the slot. Anyone with the invitation can request entry again.
-4. Both clients receive an epoch and ICE configuration on approval. Only approved sockets can relay descriptions, candidates and activity flags. Reconnection requires the same session. Rebinding replaces a stale socket, increments the epoch when both are present and reconstructs both peers. Late signaling for earlier epochs is discarded.
-5. A one-second sweep expires unclaimed rooms after 30 seconds, disconnected members after 30 seconds and all rooms at their configured lifetime from creation. Ping/pong detects dead sockets. An explicit host exit or approved participant exit deletes the room immediately on delivery. If the socket is down, the browser tries an authenticated POST to /api/leave. A crash or restart clears all state.
+2. POST /api/rooms has an empty body. The Node Route Handler calls the process registry initialized in server.ts. The response contains a random six-character room code and an independent host key. Only the code appears in the invitation fragment.
+3. Each socket authenticates with a role and random private client session. Up to three guests can wait or participate. The host reviews one live request at a time, including during calls.
+4. Approval creates a direct connection to each other approved member. Every pair gets a distinct epoch. The server forwards messages only between endpoints of that epoch. Rebinding replaces only that member’s connections. Other pairs continue uninterrupted.
+5. The registry sweeps expired rooms every second. Unclaimed rooms and disconnected members have 30 seconds of grace. Host exit or the final approved guest leaving with no pending guests closes the room. Other exits remove only the affected connections. A disconnected browser can send a leave proof to /api/leave. Restarting clears all state.
 
 ### WebSocket negotiation and media
 
-The host offers three ordered send/receive transceivers for front, rear and microphone, including empty video slots. The guest fills the matching senders after applying the offer. Both clients serialize SDP operations. The polite guest accepts a colliding offer via browser rollback. The host ignores a colliding offer and its candidates. Early candidates queue until a remote description exists. See [perfect negotiation](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Perfect_negotiation).
+The existing endpoint offers three ordered send/receive transceivers for front, rear and microphone, including empty video slots. The joining endpoint fills the matching senders after applying the offer. Both clients serialize SDP operations. The polite joining endpoint accepts a colliding offer via browser rollback. The offering endpoint ignores a colliding offer and its candidates. Early candidates queue until a remote description exists. See [perfect negotiation](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Perfect_negotiation).
 
-Camera changes use replaceTrack. The browser sends encrypted RTP directly or through ICE-selected TURN infrastructure. Only a single remote audio element plays microphone audio. The signaling server has no media pipeline. Connection failure triggers bounded ICE restarts and then a signaling reconnect.
+Camera changes use replaceTrack. The browser sends encrypted RTP directly or through ICE-selected TURN infrastructure. One audio element plays each remote microphone. Statistics show the first peer and adaptation runs per connection. The signaling server has no media pipeline. Connection failure triggers bounded ICE restarts and then a signaling reconnect.
 
 ## Quality
 

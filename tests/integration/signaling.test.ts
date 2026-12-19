@@ -4,6 +4,7 @@ import { once } from "node:events";
 import type { Credentials, ServerMessage } from "../../lib/protocol";
 const origin = process.env.TEST_ORIGIN || "http://127.0.0.1:3100";
 const url = origin.replace("http", "ws") + "/signal";
+const invite = "guest";
 const sockets: WebSocket[] = [];
 afterEach(() => sockets.splice(0).forEach((s) => s.terminate()));
 async function create() {
@@ -51,9 +52,7 @@ it("checks origins, auth, JSON, size and binary payloads", async () => {
   const denied = new WebSocket(url, { origin: "https://bad.example" });
   await expect(once(denied, "open")).rejects.toThrow();
   const a = await connect();
-  expect((await auth(a, "0".repeat(48), "0".repeat(48))).type).toBe(
-    "unavailable",
-  );
+  expect((await auth(a, "AAAAAA", "0".repeat(48))).type).toBe("unavailable");
   for (const input of ["{", "{}", Buffer.from("x"), "x".repeat(66000)]) {
     const socket = await connect(),
       closed = once(socket, "close");
@@ -63,8 +62,8 @@ it("checks origins, auth, JSON, size and binary payloads", async () => {
     );
   }
 }, 20000);
-it("protects approval, rejects a third caller, resumes with new epoch and deletes on hangup", async () => {
-  const { room, invite, host } = await create();
+it("protects approval, rejects a wrong guest token, resumes with new epoch and deletes on hangup", async () => {
+  const { room, host } = await create();
   const a = await connect(),
     b = await connect();
   expect((await auth(a, room, host)).type).toBe("waiting");
@@ -73,7 +72,7 @@ it("protects approval, rejects a third caller, resumes with new epoch and delete
   const event = await notification;
   if (event.type !== "waiting" || !event.request) throw Error();
   const c = await connect();
-  expect((await auth(c, room, invite, "b".repeat(48))).type).toBe(
+  expect((await auth(c, room, "d".repeat(48), "b".repeat(48))).type).toBe(
     "unavailable",
   );
   const declined = next(b),
@@ -131,7 +130,7 @@ it("applies nonces, origin protections and a socket message budget", async () =>
   expect((await closed)[0]).toBe(1008);
 });
 it("requires both access and session tokens for an HTTP hangup", async () => {
-  const { room, host, invite } = await create();
+  const { room, host } = await create();
   const a = await connect();
   await auth(a, room, host);
   const leave = (token: string, session: string) =>

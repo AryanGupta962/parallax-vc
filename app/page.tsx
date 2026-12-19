@@ -29,6 +29,7 @@ const features = [
   },
 ];
 export default function Home() {
+  const group = process.env.PARALLAX_WS === "1";
   return (
     <div className="home">
       <header className="shell flex items-center justify-between py-6 md:py-8">
@@ -52,8 +53,9 @@ export default function Home() {
               <span>Two views.</span>
             </h1>
             <p className="sub">
-              Share your face and what you see with both cameras live in one
-              private video call.
+              {group
+                ? "Invite up to three guests with a six-character code. Share both camera views in one private call."
+                : "Share your face and what you see with both cameras live in one private call."}
             </p>
             <div className="flex gap-3 mt-8 actions">
               <a href="/call#create" className="btn">
@@ -63,7 +65,7 @@ export default function Home() {
                 <Link2 size={21} /> Join room
               </a>
             </div>
-            <div className="flex gap-2 items-center mt-5 text-sm text-[#58716c] font-medium">
+            <div className="flex gap-2 items-center mt-5 text-sm text-[#b5b2c9] font-medium">
               <ShieldCheck size={17} /> No account or download needed
             </div>
           </div>

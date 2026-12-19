@@ -132,4 +132,4 @@ setInterval(() => {
     }
   }
 }, 10000).unref();
-server.listen(port, hostname, () => console.log("Parallax ready at " + origin));
+server.listen(port, hostname, () => console.log("Veylo ready at " + origin));

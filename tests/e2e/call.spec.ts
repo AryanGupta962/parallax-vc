@@ -202,3 +202,58 @@ test("single camera switch and simultaneous ICE restarts preserve one audio send
   await expect(guest.getByText("Call ended")).toBeVisible();
   await guest.close();
 });
+test("four callers join by code and link, mute, hide self and leave independently", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90000);
+  await prepare(page, "Host", "/call#create");
+  const link = await page.getByLabel("Invitation link").inputValue();
+  const code = await page.getByLabel("Room code").inputValue();
+  expect(code.length).toBe(6);
+  const first = await browser.newPage({
+    viewport: { width: 375, height: 812 },
+  });
+  await simulate(first);
+  await first.goto("/call#join");
+  await first.getByLabel("Invitation link").fill(code.toLowerCase());
+  await first.getByText("Continue").click();
+  await first.getByText("Enable cameras and mic").click();
+  await first.getByPlaceholder("Your display name").fill("First");
+  await first.getByText("Request to join").click();
+  await page.getByText("Accept call").click();
+  const second = await browser.newPage(),
+    third = await browser.newPage();
+  await Promise.all([
+    prepare(second, "Second", link),
+    prepare(third, "Third", link),
+  ]);
+  for (let n = 0; n < 2; n++) await page.getByText("Accept call").click();
+  for (const tab of [page, first, second, third]) {
+    await expect(tab.locator("video")).toHaveCount(8);
+    await expect(tab.locator("audio")).toHaveCount(3);
+    await expect(tab.getByText("Connected", { exact: true })).toBeVisible();
+  }
+  await first.getByText("Hide me").click();
+  await expect(first.locator("video")).toHaveCount(6);
+  await first.getByText("Sound on").click();
+  await expect
+    .poll(() =>
+      first
+        .locator("audio")
+        .evaluateAll((els) =>
+          els.every((el) => (el as HTMLAudioElement).muted),
+        ),
+    )
+    .toBe(true);
+  await second.getByText("Mute", { exact: true }).click();
+  await expect(page.locator("audio")).toHaveCount(2);
+  await expect(third.locator("audio")).toHaveCount(2);
+  await third.getByText("End call").click();
+  await expect(page.locator("video")).toHaveCount(6);
+  await page.getByText("End call").click();
+  for (const tab of [first, second, third]) {
+    await expect(tab.getByText("Call ended")).toBeVisible();
+    await tab.close();
+  }
+});

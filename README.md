@@ -1,8 +1,14 @@
-# Parallax
+# Veylo
 
-Private one-to-one video calls with front and rear cameras, a single microphone per participant and single-camera fallback. The default Next.js app works with a link and a reply code. It requires no additional account, database or signaling server.
+Private dual-camera calls for up to four people on a single Node server. The default Next.js app works with a link and a reply code. It requires no additional account, database or signaling server.
 
-## Run locally
+## Group calls and short codes
+
+Run `npm run dev:ws` locally or `npm run build` followed by `npm run start:ws` on a persistent server. Open http://localhost:3000 locally. Choose **Create room**, enable devices, enter your name and create the room. Share the six-character code or link privately. Guests can use **Join room** and type the code or open the link directly. Each guest previews their devices and requests access. Verify each name before accepting. All approved participants share media with each other.
+
+Use **Invite** to share again, **Sound off** to mute playback and **Hide me** to hide your local preview while still sending video. The host ending the call closes it for everyone.
+
+## Run locally in one-to-one mode
 
 Use Node.js 24 LTS or a compatible newer version with npm.
 
@@ -13,7 +19,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). For direct deployment follow [the Vercel guide](DEPLOYMENT.md).
 
-## Make a call
+## Make a one-to-one call
 
 1. Open [Camera test](http://localhost:3000/test), grant access and check both previews. Stop the test. See [compatibility](COMPATIBILITY.md) for phone testing.
 2. The host selects **Create room**, enables preview, enters a name and creates a private room. Copy the link and send it privately to the guest.
@@ -23,7 +29,7 @@ Open [localhost:3000](http://localhost:3000). For direct deployment follow [the 
 
 Use a trusted private conversation for both messages. They contain connection details. A direct connection can fail on restrictive networks. Try another network and create a fresh link if needed.
 
-The original automatic invitations are optional for a single persistent Node server via `npm run dev:ws` or `npm run start:ws`. Both participants must use the same mode.
+All participants must use the same mode.
 
 ## Formatting
 
@@ -38,5 +44,3 @@ Run `npm run format` to format source, styles, tests and documentation with the 
 - [Development conventions](AGENTS.md)
 
 The homepage illustrates the two views with locally served Unsplash images of a [lake](https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1) and a [traveler](https://images.unsplash.com/photo-1524250502761-1ac6f2e30d43). The Manrope font is bundled locally.
-
-# parallax-vc

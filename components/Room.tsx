@@ -7,66 +7,9 @@ import { Header } from "@/components/Header";
 import { Inputs, Samples, useCapture } from "@/components/Preview";
 import { Call } from "@/components/Call";
 import { Session, parseInvite } from "@/lib/session";
-import { Copy, Check, Video, ArrowRight } from "lucide-react";
+import { Video, ArrowRight } from "lucide-react";
 
-function Invite({ session: s }: { session: Session }) {
-  const [copy, set] = useState("");
-  return (
-    <div className="max-w-lg mx-auto">
-      <p className="sub my-3">
-        Share this private link with one person. You’ll approve their request
-        before media is shared.
-      </p>
-      <div className="flex gap-2">
-        <input
-          className="field min-w-0"
-          aria-label="Invitation link"
-          value={s.invite}
-          readOnly
-          onFocus={(e) => e.target.select()}
-        />
-        <button
-          className="btn"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(s.invite);
-              set("Copied");
-            } catch {
-              set("Select and copy the link manually.");
-            }
-          }}
-        >
-          {copy === "Copied" ? <Check /> : <Copy />} Copy
-        </button>
-      </div>
-      <p className="mt-2 text-sm" role="status">
-        {copy}
-      </p>
-      {s.request && (
-        <div className="panel my-4" role="alert">
-          <h2 className="font-bold text-xl break-words">
-            {s.other} wants to join
-          </h2>
-          <p className="sub text-sm">Display names are unverified.</p>
-          <div className="flex gap-2 mt-4 justify-center">
-            {[true, false].map((allow) => (
-              <button
-                key={String(allow)}
-                className={allow ? "btn" : "btn alt"}
-                onClick={() => {
-                  if (s.request)
-                    s.send({ type: "decision", request: s.request, allow });
-                }}
-              >
-                {allow ? "Accept call" : "Decline"}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+import { Invite } from "./Invite";
 export default function Room({
   manual,
   stun,
@@ -90,8 +33,8 @@ export default function Room({
   const { mic, front, rear } = media.tracks;
   const peer = s.peer;
   useEffect(() => {
-    peer?.sync();
-  }, [peer, front, rear, mic, mic?.enabled, media.quality]);
+    for (const [, caller] of s.callers) caller.peer.sync();
+  }, [s, peer, front, rear, mic, mic?.enabled, media.quality]);
   useEffect(() => {
     if (!initial.current) {
       initial.current = true;
@@ -100,7 +43,7 @@ export default function Room({
       history.replaceState(null, "", "/call");
       queueMicrotask(() => {
         setMode(host ? "create" : "join");
-        setCode(invite || "");
+        setCode(host ? "" : invite || "");
       });
     }
     const leave = () => s.end();
@@ -141,13 +84,19 @@ export default function Room({
             }}
           >
             <h1>Join a room</h1>
-            <p className="sub my-4">Paste the private link from your host.</p>
+            <p className="sub my-4">
+              {manual
+                ? "Paste the private link from your host."
+                : "Enter your six-character code or paste a room link."}
+            </p>
             <input
               className="field"
               required
               name="url"
               aria-label="Invitation link"
-              placeholder="Invitation link"
+              placeholder={
+                manual ? "Invitation link" : "Room code or invitation link"
+              }
               autoComplete="off"
             />
             <p className="text-red-700 my-4" role="alert">
@@ -179,6 +128,11 @@ export default function Room({
               ))}
             {s.phase === "preview" ? (
               <p className="sub my-4">
+                {!manual && !host && (
+                  <>
+                    Room <strong>{code}</strong> ·{" "}
+                  </>
+                )}
                 Preview your cameras and microphone. Only you can see this
                 preview.{" "}
                 {manual &&

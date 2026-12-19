@@ -3,22 +3,48 @@ import type { ClientMessage, Credentials, ServerMessage } from "./protocol";
 import { serverMessage } from "./protocol";
 import { Peer } from "./peer";
 export function parseInvite(value: string, manual = false) {
+  const code = value.trim().toUpperCase();
+  if (!manual && /^[A-HJ-NP-Z2-9]{6}$/.test(code)) return code;
   try {
     const url = new URL(value);
     if (
       url.origin === location.origin &&
       url.pathname === "/call" &&
-      (manual
-        ? /^#p1\.[A-Za-z0-9_-]{20,24000}$/
-        : /^#[0-9a-f]{48}\.[0-9a-f]{48}$/
-      ).test(url.hash)
+      (manual ? /^#p1\.[A-Za-z0-9_-]{20,24000}$/ : /^#[A-HJ-NP-Z2-9]{6}$/).test(
+        url.hash,
+      )
     )
       return url.hash.slice(1);
   } catch {}
 }
+type Participant = { peer: Peer; name: string; remote: Tracks; status: string };
 export class Session {
   phase: "preview" | "connecting" | "waiting" | "call" | "done" = "preview";
   peer?: Peer;
+  participants = new Map<number, Participant>();
+  get callers() {
+    return this.participants.size
+      ? [...this.participants.entries()]
+      : this.peer
+        ? [
+            [
+              0,
+              {
+                peer: this.peer,
+                name: this.other,
+                remote: this.remote,
+                status: this.status,
+              },
+            ] as const,
+          ]
+        : [];
+  }
+  private resetPeers() {
+    for (const p of this.participants.values()) p.peer.close();
+    this.participants.clear();
+    this.peer = undefined;
+  }
+
   remote: Tracks = {};
   status = "";
   reason = "";
@@ -45,8 +71,10 @@ export class Session {
     try {
       let room, token;
       this.disposed = false;
-      if (code) [room, token] = code.split(".");
-      else {
+      if (code) {
+        room = code;
+        token = "guest";
+      } else {
         this.controller = new AbortController();
         const res = await fetch("/api/rooms", {
           method: "POST",
@@ -57,7 +85,7 @@ export class Session {
         if (this.disposed) return;
         room = data.room;
         token = data.host;
-        this.invite = location.origin + "/call#" + room + "." + data.invite;
+        this.invite = location.origin + "/call#" + room;
       }
       const session = Array.from(
         crypto.getRandomValues(new Uint8Array(24)),
@@ -81,7 +109,10 @@ export class Session {
     ));
     const timeout = setTimeout(() => ws.close(), 9000);
     ws.onopen = () => {
-      if (this.auth) this.send(this.auth);
+      if (this.auth) {
+        this.resetPeers();
+        this.send(this.auth);
+      }
     };
     ws.onmessage = (e) => {
       clearTimeout(timeout);
@@ -118,49 +149,73 @@ export class Session {
       case "ended":
         return this.end("This room has closed.");
       case "waiting":
-        this.phase = "waiting";
         this.request = m.request;
         this.other = m.name || "";
-        this.status = "";
+        if (!this.participants.size) {
+          this.phase = "waiting";
+          this.status = "";
+        }
         break;
       case "offline":
         this.offline = true;
         this.status = "Reconnecting";
         break;
-      case "start":
+      case "departed":
+        this.participants.get(m.epoch)?.peer.close();
+        this.participants.delete(m.epoch);
+        this.peer = this.participants.values().next().value?.peer;
         this.offline = false;
-        this.peer?.close();
-        this.remote = {};
-        this.phase = "call";
-        this.other = m.name;
-        this.status = "Connecting";
-        this.peer = new Peer(
-          !this.invite,
-          m.epoch,
-          m.iceServers,
-          this.media,
-          (s) => this.send(s),
-          (t) => {
-            this.remote = t;
-            this.change();
-          },
-          (state) => {
-            if (this.offline || this.socket?.readyState !== WebSocket.OPEN)
-              return;
-            if (state === "Connected" && !this.started)
-              this.started = Date.now();
-            this.status = state;
-            this.change();
-          },
-          () => {
-            if (++this.failures > 2)
-              this.end("Media connection failed. Try a different network.");
-            else this.socket?.close();
-          },
-        );
+        this.status = this.peer ? "Connected" : "Reconnecting";
+        if (!this.peer) this.phase = "waiting";
         break;
+      case "start": {
+        this.offline = false;
+        this.phase = "call";
+        const participant: Participant = {
+          name: m.name,
+          remote: {},
+          status: "Connecting",
+          peer: new Peer(
+            m.polite,
+            m.epoch,
+            m.iceServers,
+            this.media,
+            (signal) => this.send(signal),
+            (tracks) => {
+              participant.remote = tracks;
+              this.change();
+            },
+            (state) => {
+              const current = this.participants.get(m.epoch);
+              if (
+                !current ||
+                this.offline ||
+                this.socket?.readyState !== WebSocket.OPEN
+              )
+                return;
+              current.status = state;
+              if (state === "Connected" && !this.started)
+                this.started = Date.now();
+              this.status =
+                [...this.participants.values()].find(
+                  (p) => p.status !== "Connected",
+                )?.status ?? "Connected";
+              this.change();
+            },
+            () => {
+              if (++this.failures > 2)
+                this.end("Media connection failed. Try a different network.");
+              else this.socket?.close();
+            },
+          ),
+        };
+        this.participants.set(m.epoch, participant);
+        this.peer ??= participant.peer;
+        this.status = "Connecting";
+        break;
+      }
       default:
-        this.peer?.signal(m);
+        this.participants.get(m.epoch)?.peer.signal(m);
         return;
     }
     this.change();
@@ -195,7 +250,7 @@ export class Session {
     this.invite = "";
     this.other = "";
     this.remote = {};
-    this.peer?.close();
-    this.peer = undefined;
+    if (!this.participants.size) this.peer?.close();
+    this.resetPeers();
   }
 }
